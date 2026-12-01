@@ -31,7 +31,7 @@
           {
             id: "demo-card-form-1",
             title: "Fórmula de ejemplo",
-            latex: "v = \frac{\Delta x}{\Delta t}",
+            latex: "v = \\frac{\\Delta x}{\\Delta t}",
             text: "Ejemplo de renderizado matemático.",
             imageData: null,
             imageFileId: null,

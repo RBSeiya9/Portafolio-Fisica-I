@@ -1739,13 +1739,17 @@ async function hydrateAcademicCardImages(container) {
 // ============================================================================
 
 let currentActiveCard = null;
+let currentActiveCardOriginal = null;
 let isNewCard = false;
 let currentActiveCardContext = { topicId: null, section: null };
 let cardEditorImageObjectUrl = null;
 let pendingCardFileDeletes = [];
+let pendingCardNewFileIds = [];
 
 function openCardModal(section, cardId = null, topicId = null) {
   pendingCardFileDeletes = [];
+  pendingCardNewFileIds = [];
+  currentActiveCardOriginal = null;
   const topic = appDB.topics.find(t => t.id === topicId);
   if (!topic) return;
 
@@ -1755,7 +1759,8 @@ function openCardModal(section, cardId = null, topicId = null) {
   if (cardId) {
     const existing = topic[section].find(c => c.id === cardId);
     if (existing) {
-      card = existing;
+      currentActiveCardOriginal = existing;
+      card = structuredClone(existing);
       isNewCard = false;
     }
   }
@@ -1901,14 +1906,18 @@ async function saveCardEditorChanges() {
       closeModal("cardEditorModal");
       return;
     }
+  } else if (currentActiveCardOriginal) {
+    Object.assign(currentActiveCardOriginal, currentActiveCard);
   }
 
+  pendingCardNewFileIds = [];
   saveDatabase();
   if (pendingCardFileDeletes.length) {
     const deleted = await FileStorage.deleteFiles(pendingCardFileDeletes);
     if (!deleted) showToast("La tarjeta se guardó, pero no se pudieron limpiar todos los archivos antiguos.", "error");
   }
   pendingCardFileDeletes = [];
+  currentActiveCardOriginal = null;
   closeModal("cardEditorModal");
   renderTopicDetail(topicId);
   updateNavBadges();
@@ -1952,14 +1961,14 @@ async function handleCardImageUpload(file) {
   try {
     const uploaded = await saveUploadedFile(file, true);
     if (currentActiveCard.imageFileId) pendingCardFileDeletes.push(currentActiveCard.imageFileId);
+    pendingCardNewFileIds.push(uploaded.fileId);
     currentActiveCard.imageFileId = uploaded.fileId;
     currentActiveCard.imageAsset = null;
     currentActiveCard.imageData = null;
     currentActiveCard.imageName = uploaded.name;
     currentActiveCard.imageType = uploaded.type;
     await renderCardEditorImageUI();
-    scheduleAutoSave(0);
-    showToast(`✓ Imagen "${file.name}" adjuntada y guardada.`, "success");
+    showToast(`✓ Imagen "${file.name}" adjuntada. Guarda la tarjeta para confirmar.`, "success");
   } catch (error) {
     showToast(error.message, "error");
   }
@@ -2328,8 +2337,6 @@ function openWorkshopModal(workshopId = null) {
 
   activeEditingWorkshop = item;
 
-  const existingWorkshopIndex = isNewWorkshop ? -1 : appDB.workshops.findIndex(w => w.id === item.id);
-
   document.getElementById("workshopModalTitle").textContent = isNewWorkshop ? "Registrar Nuevo Taller" : "Editar Taller";
   document.getElementById("workshopFormId").value = item.id;
   document.getElementById("workshopFormTitle").value = item.title || "";
@@ -2453,8 +2460,6 @@ function openExamModal(examId = null) {
   }
 
   activeEditingExam = item;
-
-  const existingExamIndex = isNewExam ? -1 : appDB.exams.findIndex(e => e.id === item.id);
 
   document.getElementById("examModalTitle").textContent = isNewExam ? "Registrar Nuevo Parcial" : "Editar Corrección de Parcial";
   document.getElementById("examFormId").value = item.id;
@@ -2591,8 +2596,6 @@ function openLearningModal(learnId = null) {
 
   activeEditingLearning = item;
 
-  const existingLearningIndex = isNewLearning ? -1 : appDB.learnings.findIndex(l => l.id === item.id);
-
   document.getElementById("learningModalTitle").textContent = isNewLearning ? "Registrar Nueva Situación" : "Editar Situación de Aprendizaje";
   document.getElementById("learningFormId").value = item.id;
   document.getElementById("learningFormTitle").value = item.title || "";
@@ -2684,8 +2687,6 @@ function openTopicModal(topicId = null) {
 
   activeEditingTopic = topic;
 
-  const existingTopicIndex = isNewTopic ? -1 : appDB.topics.findIndex(t => t.id === topic.id);
-
   document.getElementById("topicModalTitle").textContent = isNewTopic ? "Crear Nuevo Tema" : "Editar Información del Tema";
   document.getElementById("topicFormId").value = topic.id;
   document.getElementById("topicFormTitle").value = topic.title || "";
@@ -2737,6 +2738,30 @@ function openTopicModal(topicId = null) {
 // VISOR DETALLADO DE ELEMENTOS (ItemViewerModal)
 // ============================================================================
 
+function renderViewerAttachmentsHTML(files, heading) {
+  if (!Array.isArray(files) || files.length === 0) return "";
+  return `
+    <div class="viewer-block">
+      <h4>${escapeHTML(heading)}</h4>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        ${files.map(f => `
+          <button
+            type="button"
+            class="btn btn-outline btn-sm"
+            data-stored-file-btn
+            data-file-id="${escapeHTML(f.fileId || f.id || "")}"
+            data-file-name="${escapeHTML(f.name || "archivo")}"
+            data-file-type="${escapeHTML(f.type || "")}"
+            data-file-asset="${escapeHTML(f.assetPath || f.data || "")}"
+          >
+            📎 ${escapeHTML(f.name)} (${formatBytes(f.size)})
+          </button>
+        `).join("")}
+      </div>
+    </div>
+  `;
+}
+
 function openItemViewerModal(type, itemId) {
   let title = "Detalle";
   let contentHTML = "";
@@ -2757,18 +2782,7 @@ function openItemViewerModal(type, itemId) {
           <p>${escapeHTML(w.reflection)}</p>
         </div>
       ` : ''}
-      ${w.files && w.files.length > 0 ? `
-        <div class="viewer-block">
-          <h4>Hojas de Trabajo y Archivos Adjuntos:</h4>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            ${w.files.map(f => `
-              <button class="btn btn-outline btn-sm" onclick="openStoredFileViewer('${escapeHTML(f.fileId || f.id)}', '${escapeHTML(f.name)}', '${escapeHTML(f.type)}', '${escapeHTML(f.data || '')}')">
-                📎 ${escapeHTML(f.name)} (${formatBytes(f.size)})
-              </button>
-            `).join("")}
-          </div>
-        </div>
-      ` : ''}
+      ${renderViewerAttachmentsHTML(w.files, "Hojas de Trabajo y Archivos Adjuntos:")}
     `;
   } else if (type === "exam") {
     const e = appDB.exams.find(x => x.id === itemId);
@@ -2792,18 +2806,7 @@ function openItemViewerModal(type, itemId) {
           <p>${escapeHTML(e.preventionReflection)}</p>
         </div>
       ` : ''}
-      ${e.files && e.files.length > 0 ? `
-        <div class="viewer-block">
-          <h4>Archivos y Evaluaciones Adjuntas:</h4>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            ${e.files.map(f => `
-              <button class="btn btn-outline btn-sm" onclick="openStoredFileViewer('${escapeHTML(f.fileId || f.id)}', '${escapeHTML(f.name)}', '${escapeHTML(f.type)}', '${escapeHTML(f.data || '')}')">
-                📎 ${escapeHTML(f.name)} (${formatBytes(f.size)})
-              </button>
-            `).join("")}
-          </div>
-        </div>
-      ` : ''}
+      ${renderViewerAttachmentsHTML(e.files, "Archivos y Evaluaciones Adjuntas:")}
     `;
   } else if (type === "learning") {
     const l = appDB.learnings.find(x => x.id === itemId);
@@ -2851,24 +2854,23 @@ function openItemViewerModal(type, itemId) {
           <p>${escapeHTML(l.personalReflection)}</p>
         </div>
       ` : ''}
-      ${l.files && l.files.length > 0 ? `
-        <div class="viewer-block">
-          <h4>Archivos y Apuntes Adjuntos:</h4>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-            ${l.files.map(f => `
-              <button class="btn btn-outline btn-sm" onclick="openStoredFileViewer('${escapeHTML(f.fileId || f.id)}', '${escapeHTML(f.name)}', '${escapeHTML(f.type)}', '${escapeHTML(f.data || '')}')">
-                📎 ${escapeHTML(f.name)} (${formatBytes(f.size)})
-              </button>
-            `).join("")}
-          </div>
-        </div>
-      ` : ''}
+      ${renderViewerAttachmentsHTML(l.files, "Archivos y Apuntes Adjuntos:")}
     `;
   }
 
   document.getElementById("itemViewerTitle").textContent = title;
   const body = document.getElementById("itemViewerBody");
   body.innerHTML = contentHTML;
+  body.querySelectorAll("[data-stored-file-btn]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      openStoredFileViewer(
+        btn.getAttribute("data-file-id") || "",
+        btn.getAttribute("data-file-name") || "archivo",
+        btn.getAttribute("data-file-type") || "",
+        btn.getAttribute("data-file-asset") || ""
+      );
+    });
+  });
   renderKaTeX(body);
   openModal("itemViewerModal");
 }
@@ -2989,6 +2991,7 @@ let fileViewerObjectUrl = null;
 let fileViewerRequestId = 0;
 
 async function openFileViewer(name, type, data) {
+  const requestId = ++fileViewerRequestId;
   const isPdf = (type && type.includes("pdf")) || (name && name.toLowerCase().endsWith(".pdf"));
   let fileBlob = data instanceof Blob ? data : null;
   let safeValue = typeof data === "string" ? safeObjectUrl(data, "") : "";
@@ -3000,12 +3003,12 @@ async function openFileViewer(name, type, data) {
       fileBlob = null;
     }
   }
+  if (requestId !== fileViewerRequestId) return;
   if (!fileBlob && !safeValue) {
     showToast("No hay vista previa disponible para este archivo.", "info");
     return;
   }
 
-  const requestId = ++fileViewerRequestId;
   if (fileViewerObjectUrl) {
     URL.revokeObjectURL(fileViewerObjectUrl);
     fileViewerObjectUrl = null;
@@ -3117,10 +3120,18 @@ function openModal(modalId) {
 }
 
 function closeModal(modalId) {
-  if (modalId === "cardEditorModal" && cardEditorImageObjectUrl) {
-    URL.revokeObjectURL(cardEditorImageObjectUrl);
-    renderedFileObjectUrls.delete(cardEditorImageObjectUrl);
-    cardEditorImageObjectUrl = null;
+  if (modalId === "cardEditorModal") {
+    if (cardEditorImageObjectUrl) {
+      URL.revokeObjectURL(cardEditorImageObjectUrl);
+      renderedFileObjectUrls.delete(cardEditorImageObjectUrl);
+      cardEditorImageObjectUrl = null;
+    }
+    if (pendingCardNewFileIds.length) {
+      FileStorage.deleteFiles(pendingCardNewFileIds).catch(() => {});
+      pendingCardNewFileIds = [];
+    }
+    pendingCardFileDeletes = [];
+    currentActiveCardOriginal = null;
   }
   if (modalId === "fileViewerModal") {
     fileViewerRequestId++;

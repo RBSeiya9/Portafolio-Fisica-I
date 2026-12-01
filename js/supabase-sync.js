@@ -24,6 +24,22 @@
     };
   }
 
+  function persistLocalDbCache(db) {
+    try {
+      localStorage.setItem("portafolio_fisica_db_v3", JSON.stringify(db));
+      return true;
+    } catch (err) {
+      console.warn("No se pudo actualizar la caché local desde Supabase:", err);
+      return false;
+    }
+  }
+
+  function applyRemoteDatabase(remoteData) {
+    return typeof window.sanitizePortfolioDatabase === "function"
+      ? window.sanitizePortfolioDatabase(remoteData)
+      : remoteData;
+  }
+
   function setStatusBadge(status, text) {
     const autosaveEl = document.getElementById("topbarAutosave");
     const autosaveText = document.getElementById("autosaveText");
@@ -111,19 +127,15 @@
               if (isReceivingRemoteUpdate) return;
               try {
                 isReceivingRemoteUpdate = true;
-                const remoteData = payload.new.data;
+                const nextDb = applyRemoteDatabase(payload.new.data);
                 const localStr = JSON.stringify(window.appDB || {});
-                const remoteStr = JSON.stringify(remoteData);
+                const remoteStr = JSON.stringify(nextDb);
 
                 // Solo actualizar si hay diferencia real
                 if (localStr !== remoteStr) {
                   console.info("Actualización en tiempo real recibida de la nube.");
-                  if (typeof window.sanitizePortfolioDatabase === "function") {
-                    window.appDB = window.sanitizePortfolioDatabase(remoteData);
-                  } else {
-                    window.appDB = remoteData;
-                  }
-                  localStorage.setItem("portafolio_fisica_db_v3", JSON.stringify(window.appDB));
+                  window.appDB = nextDb;
+                  persistLocalDbCache(window.appDB);
                   if (typeof window.renderApp === "function") {
                     window.renderApp();
                   }
@@ -178,12 +190,8 @@
             return true;
           }
 
-          if (typeof window.sanitizePortfolioDatabase === "function") {
-            window.appDB = window.sanitizePortfolioDatabase(remoteData);
-          } else {
-            window.appDB = remoteData;
-          }
-          localStorage.setItem("portafolio_fisica_db_v3", JSON.stringify(window.appDB));
+          window.appDB = applyRemoteDatabase(remoteData);
+          persistLocalDbCache(window.appDB);
           if (typeof window.renderApp === "function") {
             window.renderApp();
           }
@@ -246,10 +254,13 @@
       anonKey = (anonKey || "").trim();
 
       if (!url || !anonKey) {
+        clearTimeout(pushDebounceTimer);
+        pushDebounceTimer = null;
         localStorage.removeItem(STORAGE_KEY_URL);
         localStorage.removeItem(STORAGE_KEY_KEY);
         if (realtimeChannel && client) {
           client.removeChannel(realtimeChannel);
+          realtimeChannel = null;
         }
         client = null;
         setStatusBadge("local", "Guardado local");
