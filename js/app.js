@@ -19,6 +19,8 @@
 
 // Claves de almacenamiento
 const STORAGE_KEY_DB = "portafolio_fisica_db_v3";
+const STORAGE_KEY_LAST_DOC_AT = "portafolio_last_document_at";
+const DEFAULT_LAST_DOCUMENT_AT = "30/11/2026 8:21 PM";
 const LEGACY_STORAGE_KEY_TOPICS = "portafolio_fisica_topics_v2";
 const LEGACY_STORAGE_KEY_PROFILE = "portafolio_fisica_profile_v2";
 
@@ -1377,7 +1379,39 @@ function populateTopicSelects() {
 // VISTA 1: INICIO (DASHBOARD)
 // ============================================================================
 
+function formatDocumentTimestamp(date = new Date()) {
+  const d = date && typeof date.getTime === "function" && !Number.isNaN(date.getTime()) ? date : new Date();
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  const hours24 = d.getHours();
+  const period = hours24 >= 12 ? "PM" : "AM";
+  const hours12 = hours24 % 12 || 12;
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  return `${day}/${month}/${year} ${hours12}:${minutes} ${period}`;
+}
+
+function renderLastDocumentTimestamp() {
+  const el = document.getElementById("recentActivitiesUpdatedAt");
+  if (!el) return;
+  let value = DEFAULT_LAST_DOCUMENT_AT;
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY_LAST_DOC_AT);
+    if (stored && stored.trim()) value = stored.trim();
+  } catch (e) {}
+  el.textContent = `· Agregado recientemente: ${value}`;
+}
+
+function updateLastDocumentTimestamp(date = new Date()) {
+  const formatted = formatDocumentTimestamp(date);
+  try {
+    localStorage.setItem(STORAGE_KEY_LAST_DOC_AT, formatted);
+  } catch (e) {}
+  renderLastDocumentTimestamp();
+}
+
 function renderInicio() {
+  renderLastDocumentTimestamp();
   const recentTopicsGrid = document.getElementById("homeRecentTopicsGrid");
   if (recentTopicsGrid) {
     const recent = [...appDB.topics].slice(0, 3);
@@ -1932,6 +1966,9 @@ async function saveCardEditorChanges() {
     Object.assign(currentActiveCardOriginal, currentActiveCard);
   }
 
+  if (pendingCardNewFileIds.length > 0) {
+    updateLastDocumentTimestamp();
+  }
   pendingCardNewFileIds = [];
   saveDatabase();
   if (pendingCardFileDeletes.length) {
@@ -2083,6 +2120,7 @@ function initPracticasDropzone() {
 
 function handlePracticesBatchUpload(fileList) {
   return (async () => {
+    let uploadedCount = 0;
     for (const file of Array.from(fileList)) {
       try {
         const uploaded = await saveUploadedFile(file);
@@ -2095,11 +2133,13 @@ function handlePracticesBatchUpload(fileList) {
           size: uploaded.size,
           uploadDate: new Date().toISOString().slice(0, 10)
         });
+        uploadedCount++;
         showToast(`✓ Archivo "${file.name}" subido y guardado.`, "success");
       } catch (error) {
         showToast(`No se cargó "${file.name}": ${error.message}`, "error");
       }
     }
+    if (uploadedCount > 0) updateLastDocumentTimestamp();
     saveDatabase();
     renderPracticasFilesList();
     updateNavBadges();
@@ -2194,6 +2234,7 @@ function replacePracticeFile(fileId, newFile) {
     fileRecord.size = uploaded.size;
     fileRecord.uploadDate = new Date().toISOString().slice(0, 10);
     delete fileRecord.data;
+    updateLastDocumentTimestamp();
     saveDatabase();
     renderPracticasFilesList();
     showToast(`✓ Archivo reemplazado por "${newFile.name}".`, "success");
@@ -2323,6 +2364,7 @@ function setupModalFilesAttachment(inputElId, previewElId, item) {
           type: uploaded.type,
           size: uploaded.size
         });
+        updateLastDocumentTimestamp();
         renderPreviews();
         scheduleAutoSave(0);
         showToast(`Archivo "${file.name}" adjuntado.`, "success");

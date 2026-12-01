@@ -72,6 +72,20 @@ if (
   throw new Error('normalizePracticeTaskDates no asignó las fechas esperadas');
 }
 
+// 5. Verificar formato de fecha/hora para "Agregado recientemente"
+const tsStart = appSource.indexOf('function formatDocumentTimestamp');
+const tsEnd = appSource.indexOf('function renderLastDocumentTimestamp');
+if (tsStart < 0 || tsEnd < 0) {
+  throw new Error('No se encontró formatDocumentTimestamp en js/app.js');
+}
+const tsSandbox = {};
+vm.runInNewContext(appSource.slice(tsStart, tsEnd), tsSandbox);
+const defaultSample = tsSandbox.formatDocumentTimestamp(new Date(2026, 10, 30, 20, 21, 0));
+const morningSample = tsSandbox.formatDocumentTimestamp(new Date(2026, 11, 1, 9, 5, 0));
+if (defaultSample !== '30/11/2026 8:21 PM' || morningSample !== '01/12/2026 9:05 AM') {
+  throw new Error(`Formato inesperado en formatDocumentTimestamp: ${defaultSample} / ${morningSample}`);
+}
+
 // 3. Verificar limpieza de canal y timer en SupabaseSync.saveSettings
 const syncSource = fs.readFileSync('js/supabase-sync.js', 'utf8');
 let removedChannel = false;
