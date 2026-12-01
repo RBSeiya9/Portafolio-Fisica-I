@@ -8,6 +8,7 @@
   let realtimeChannel = null;
   let pushDebounceTimer = null;
   let isReceivingRemoteUpdate = false;
+  let hasShownNetworkErrorToast = false;
 
   const STORAGE_KEY_URL = "portafolio_supabase_url";
   const STORAGE_KEY_KEY = "portafolio_supabase_anon_key";
@@ -234,12 +235,20 @@
         if (error) {
           console.error("Error al guardar en Supabase:", error);
           setStatusBadge("error", "Error nube");
-          if (typeof window.showToast === "function") {
-            window.showToast("No se pudo sincronizar con la nube: " + error.message, "error");
+          const msg = String(error.message || "");
+          const isNetworkError = /failed to fetch|networkerror|enotfound/i.test(msg);
+          if (typeof window.showToast === "function" && (!isNetworkError || !hasShownNetworkErrorToast)) {
+            if (isNetworkError) {
+              hasShownNetworkErrorToast = true;
+              window.showToast("No hay conexión con Supabase. Tus cambios siguen guardados localmente.", "warning");
+            } else {
+              window.showToast("No se pudo sincronizar con la nube: " + msg, "error");
+            }
           }
           return false;
         }
 
+        hasShownNetworkErrorToast = false;
         setStatusBadge("saved", "Guardado en nube");
         return true;
       } catch (err) {
