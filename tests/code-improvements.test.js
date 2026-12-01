@@ -42,6 +42,36 @@ if (!htmlOut.includes('data-stored-file-btn') || !htmlOut.includes('data-file-as
   throw new Error('renderViewerAttachmentsHTML no generó correctamente los atributos seguros');
 }
 
+// 4. Verificar asignación de fechas para Tarea 3-5 y Tarea 6-10 en Prácticas
+const normStart = appSource.indexOf('function normalizePracticeTaskDates');
+const normEnd = appSource.indexOf('function loadDatabase');
+if (normStart < 0 || normEnd < 0) {
+  throw new Error('No se encontró normalizePracticeTaskDates en js/app.js');
+}
+const normSandbox = {};
+vm.runInNewContext(appSource.slice(normStart, normEnd), normSandbox);
+const testDb = {
+  practiceFiles: [
+    { name: 'Tarea 3.pdf', uploadDate: '2026-10-01' },
+    { name: 'Tarea_5_Fisica.pdf', uploadDate: '2026-10-01' },
+    { name: 'Tarea 6.pdf', uploadDate: '2026-10-01' },
+    { name: 'Tarea-10.png', uploadDate: '2026-10-01' },
+    { name: 'Otro archivo.pdf', uploadDate: '2026-10-01' }
+  ]
+};
+if (!normSandbox.normalizePracticeTaskDates(testDb)) {
+  throw new Error('normalizePracticeTaskDates debe reportar cambios');
+}
+if (
+  testDb.practiceFiles[0].uploadDate !== '2026-11-01' ||
+  testDb.practiceFiles[1].uploadDate !== '2026-11-01' ||
+  testDb.practiceFiles[2].uploadDate !== '2026-11-27' ||
+  testDb.practiceFiles[3].uploadDate !== '2026-11-27' ||
+  testDb.practiceFiles[4].uploadDate !== '2026-10-01'
+) {
+  throw new Error('normalizePracticeTaskDates no asignó las fechas esperadas');
+}
+
 // 3. Verificar limpieza de canal y timer en SupabaseSync.saveSettings
 const syncSource = fs.readFileSync('js/supabase-sync.js', 'utf8');
 let removedChannel = false;

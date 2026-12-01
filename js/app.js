@@ -1017,6 +1017,25 @@ function migrateLegacyStorageIfNeeded() {
   }
 }
 
+function normalizePracticeTaskDates(database) {
+  if (!database || !Array.isArray(database.practiceFiles)) return false;
+  let updated = false;
+  for (const file of database.practiceFiles) {
+    if (!file || typeof file.name !== "string") continue;
+    const match = file.name.match(/\btarea[\s_-]*#?(\d+)(?!\d)/i);
+    if (!match) continue;
+    const num = parseInt(match[1], 10);
+    let targetDate = null;
+    if (num >= 3 && num <= 5) targetDate = "2026-11-01";
+    else if (num >= 6 && num <= 10) targetDate = "2026-11-27";
+    if (targetDate && file.uploadDate !== targetDate) {
+      file.uploadDate = targetDate;
+      updated = true;
+    }
+  }
+  return updated;
+}
+
 function loadDatabase() {
   try {
     migrateLegacyStorageIfNeeded();
@@ -1024,6 +1043,9 @@ function loadDatabase() {
     if (raw) {
       const parsed = JSON.parse(raw);
       const normalized = sanitizePortfolioDatabase(parsed);
+      if (normalizePracticeTaskDates(normalized)) {
+        localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(normalized));
+      }
       if (!normalized.profile.name && !normalized.profile.career && !normalized.profile.university && !normalized.profile.professor && !normalized.profile.term && normalized.topics.length === 0 && normalized.workshops.length === 0 && normalized.exams.length === 0 && normalized.learnings.length === 0 && normalized.practiceFiles.length === 0) {
         const seed = resolveBootstrapDatabase();
         localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(seed));
