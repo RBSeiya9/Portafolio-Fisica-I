@@ -3060,7 +3060,7 @@ async function openFileViewer(name, type, data) {
   let fileBlob = data instanceof Blob ? data : null;
   let safeValue = typeof data === "string" ? safeObjectUrl(data, "") : "";
   if (!fileBlob && safeValue.startsWith("data:")) fileBlob = dataUrlToBlob(safeValue, type);
-  if (!fileBlob && safeValue.startsWith("blob:")) {
+  if (!fileBlob && (safeValue.startsWith("blob:") || (safeValue.startsWith("assets/") && isPdf))) {
     try {
       fileBlob = await (await fetch(safeValue)).blob();
     } catch (error) {
