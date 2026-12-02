@@ -19,6 +19,8 @@
 
 // Claves de almacenamiento
 const STORAGE_KEY_DB = "portafolio_fisica_db_v3";
+const STORAGE_KEY_SEED_VERSION = "portafolio_seed_version";
+const PUBLISHED_SEED_VERSION = "2026-12-02-v2";
 const STORAGE_KEY_LAST_DOC_AT = "portafolio_last_document_at";
 const DEFAULT_LAST_DOCUMENT_AT = "30/11/2026 8:21 PM";
 const LEGACY_STORAGE_KEY_TOPICS = "portafolio_fisica_topics_v2";
@@ -1041,6 +1043,16 @@ function normalizePracticeTaskDates(database) {
 function loadDatabase() {
   try {
     migrateLegacyStorageIfNeeded();
+    const seed = resolveBootstrapDatabase();
+    const hasPublishedSeed = seed.topics.length > 0 || Boolean(seed.profile.name);
+    const appliedSeedVersion = localStorage.getItem(STORAGE_KEY_SEED_VERSION);
+
+    if (hasPublishedSeed && appliedSeedVersion !== PUBLISHED_SEED_VERSION) {
+      localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(seed));
+      localStorage.setItem(STORAGE_KEY_SEED_VERSION, PUBLISHED_SEED_VERSION);
+      return seed;
+    }
+
     const raw = localStorage.getItem(STORAGE_KEY_DB);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -1049,16 +1061,15 @@ function loadDatabase() {
         localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(normalized));
       }
       if (!normalized.profile.name && !normalized.profile.career && !normalized.profile.university && !normalized.profile.professor && !normalized.profile.term && normalized.topics.length === 0 && normalized.workshops.length === 0 && normalized.exams.length === 0 && normalized.learnings.length === 0 && normalized.practiceFiles.length === 0) {
-        const seed = resolveBootstrapDatabase();
         localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(seed));
         return seed;
       }
       return normalized;
     }
 
-    const initial = resolveBootstrapDatabase();
-    localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(initial));
-    return initial;
+    localStorage.setItem(STORAGE_KEY_DB, JSON.stringify(seed));
+    if (hasPublishedSeed) localStorage.setItem(STORAGE_KEY_SEED_VERSION, PUBLISHED_SEED_VERSION);
+    return seed;
   } catch (err) {
     console.error("Error al cargar la base de datos:", err);
     return createEmptyDatabase();
